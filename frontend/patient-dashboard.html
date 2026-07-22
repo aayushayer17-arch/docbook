@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>My Appointments — DocBook</title>
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="topbar"><div id="navbar" style="display:flex;align-items:center;justify-content:space-between;width:100%;"></div></div>
+
+<div class="shell">
+  <!-- Header -->
+  <div class="card panel-hero" style="margin-bottom:28px;">
+    <div class="flex-between" style="gap:24px;flex-wrap:wrap;">
+      <div>
+        <h1 id="greeting" style="margin-bottom:4px;">Good morning!</h1>
+      <p class="muted" id="today-date"></p>
+    </div>
+    <a href="recommend-doctor.html" class="btn btn-primary">＋ Get recommendation</a>
+    <a href="find-doctors.html" class="btn btn-outline">Browse doctors</a>
+  </div>
+  </div>
+
+  <!-- Stats row -->
+  <div class="grid-4" style="margin-bottom:32px;">
+    <div class="stat-card"><div class="num" id="stat-upcoming">—</div><div class="label">Upcoming</div></div>
+    <div class="stat-card"><div class="num" id="stat-completed">—</div><div class="label">Completed</div></div>
+    <div class="stat-card"><div class="num" id="stat-waitlist">—</div><div class="label">On waitlist</div></div>
+    <div class="stat-card" style="background:var(--primary-tint); border:none;">
+      <div class="num" id="stat-notifs" style="color:var(--primary)">—</div>
+      <div class="label">New alerts</div>
+    </div>
+  </div>
+
+  <!-- Tabs -->
+  <div class="tabs">
+    <button class="tab active" data-tab="upcoming">Upcoming</button>
+    <button class="tab" data-tab="past">Past</button>
+    <button class="tab" data-tab="waitlist">Waitlist</button>
+    <button class="tab" data-tab="notifications">Notifications</button>
+  </div>
+
+  <div id="tab-upcoming" class="tab-content">
+    <div id="upcoming-list"><div class="empty-state"><div class="icon">📅</div><p>Loading appointments…</p></div></div>
+  </div>
+  <div id="tab-past" class="tab-content" style="display:none;">
+    <div id="past-list"><div class="empty-state"><div class="icon">📋</div><p>Loading…</p></div></div>
+  </div>
+  <div id="tab-waitlist" class="tab-content" style="display:none;">
+    <div id="waitlist-list"><div class="empty-state"><div class="icon">⏳</div><p>Loading waitlist…</p></div></div>
+  </div>
+  <div id="tab-notifications" class="tab-content" style="display:none;">
+    <div id="notif-list"><div class="empty-state"><div class="icon">🔔</div><p>Loading…</p></div></div>
+  </div>
+</div>
+
+<!-- Cancel confirmation modal -->
+<div class="modal-backdrop" id="cancelModal" style="display:none;">
+  <div class="modal">
+    <h3>Cancel appointment?</h3>
+    <p>This frees the slot so the next person on the waitlist can take it. This action cannot be undone.</p>
+    <div style="display:flex;gap:10px;margin-top:20px;">
+      <button class="btn btn-danger" id="confirmCancelBtn">Yes, cancel it</button>
+      <button class="btn btn-outline" onclick="closeCancelModal()">Keep it</button>
+    </div>
+  </div>
+</div>
+
+<!-- Reschedule appointment modal -->
+<div class="modal-backdrop" id="rescheduleModal" style="display:none;">
+  <div class="modal" style="max-width:520px;">
+    <div style="display:flex;justify-content:space-between;align-items:start;">
+      <div>
+        <h3>Reschedule appointment</h3>
+        <p class="muted" id="rescheduleDocInfo" style="margin:0;">Choose a new date and slot for your upcoming visit.</p>
+      </div>
+      <button onclick="closeRescheduleModal()" style="background:none;border:none;font-size:1.4rem;cursor:pointer;color:var(--ink-soft);">✕</button>
+    </div>
+
+    <div class="field" style="margin-top:18px;">
+      <label for="reschedule-date">New appointment date</label>
+      <input type="date" id="reschedule-date" min="">
+    </div>
+
+    <div id="reschedule-slots" style="display:none; margin-top:12px;">
+      <label style="font-weight:600;font-size:.85rem;display:block;margin-bottom:8px;">Available slots</label>
+      <div id="reschedule-slots-grid" class="slot-grid"></div>
+      <p id="reschedule-no-slots" class="muted" style="display:none;">No open slots on this date. Try another day.</p>
+    </div>
+
+    <div id="reschedule-actions" style="display:none; margin-top:18px;">
+      <div class="field">
+        <label for="reschedule-reason">Reason (optional)</label>
+        <textarea id="reschedule-reason" placeholder="Update reason or notes…"></textarea>
+      </div>
+      <button class="btn btn-primary btn-block" id="confirmRescheduleBtn">Submit reschedule</button>
+    </div>
+  </div>
+</div>
+
+<script src="js/app.js"></script>
+<script>
+const user = Auth.requireRole('patient');
+if(!user) throw 0;
+renderNavbar('dashboard');
+
+const now = new Date();
+const hours = now.getHours();
+const greet = hours < 12 ? 'Good morning' : hours < 17 ? 'Good afternoon' : 'Good evening';
+document.getElementById('greeting').textContent = greet + ', ' + user.name.split(' ')[0] + '!';
+document.getElementById('today-date').textContent = now.toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric',year:'numeric'});
+
+document.querySelectorAll('.tab').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
+    document.querySelectorAll('.tab-content').forEach(t=>t.style.display='none');
+    btn.classList.add('active');
+    document.getElementById('tab-'+btn.dataset.tab).style.display='block';
+  });
+});
+
+let appointments=[], waitlist=[], notifications=[];
+let cancelTarget = null;
+let rescheduleTarget = null;
+let rescheduleSelectedTime = null;
+
+async function loadAll(){
+  try {
+    [appointments, waitlist, notifications] = await Promise.all([
+      api('/appointments/me').then(d=>d.appointments||[]),
+      api('/appointments/me/waitlist').then(d=>d.waitlist||[]),
+      api('/notifications').then(d=>d.notifications||[])
+    ]);
+    renderAll();
+  } catch (err) {
+    toast(err.message || 'Failed to load dashboard.', 'error');
+    if (err.status === 401) setTimeout(() => logout(), 1200);
+  }
+}
+
+function renderAll(){
+  const today = todayStr();
+  const upcoming = appointments.filter(a=>a.date >= today && !['cancelled','rejected','completed'].includes(a.status));
+  const past = appointments.filter(a=>a.date < today || ['completed','cancelled','rejected'].includes(a.status));
+  const unread = notifications.filter(n=>!n.is_read);
+
+  document.getElementById('stat-upcoming').textContent = upcoming.length;
+  document.getElementById('stat-completed').textContent = appointments.filter(a=>a.status==='completed').length;
+  document.getElementById('stat-waitlist').textContent = waitlist.length;
+  document.getElementById('stat-notifs').textContent = unread.length;
+
+  document.getElementById('upcoming-list').innerHTML = upcoming.length ? upcoming.map(apptCard).join('') : `<div class="empty-state"><div class="icon">✅</div><p>No upcoming appointments. <a href="find-doctors.html">Book one now</a>.</p></div>`;
+  document.getElementById('past-list').innerHTML = past.length ? past.map(apptCard).join('') : `<div class="empty-state"><div class="icon">📋</div><p>No past appointments yet.</p></div>`;
+  document.getElementById('waitlist-list').innerHTML = waitlist.length ? waitlist.map(waitCard).join('') : `<div class="empty-state"><div class="icon">⏳</div><p>You're not on any waitlist.</p></div>`;
+  document.getElementById('notif-list').innerHTML = notifications.length ? notifications.map(notifCard).join('') : `<div class="empty-state"><div class="icon">🔔</div><p>No notifications yet.</p></div>`;
+}
+
+function apptCard(a){
+  const upcoming = a.date >= todayStr() && !['cancelled','rejected','completed'].includes(a.status);
+  return `<div class="card-flat" style="margin-bottom:12px;">
+    <div class="flex-between">
+      <div style="display:flex;gap:16px;align-items:center;">
+        <div class="doc-avatar">${escapeHtml(initials(a.doctorName))}</div>
+        <div>
+          <strong>${escapeHtml(a.doctorName)}</strong>
+          <div class="muted">${escapeHtml(a.doctorSpecialty)}</div>
+          <div style="margin-top:6px; display:flex; gap:10px; flex-wrap:wrap;">
+            ${statusBadge(a.status)}
+            ${a.urgent ? '<span class="badge badge-urgent">Urgent</span>' : ''}
+          </div>
+        </div>
+      </div>
+      <div style="text-align:right;">
+        <div style="font-weight:700; color:var(--ink);">${fmtDate(a.date)}</div>
+        <div class="muted">${fmtTime(a.time)} · ${a.durationMinutes} min</div>
+       ${upcoming ? `<div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end; margin-top:10px;"><button class="btn btn-secondary btn-sm" onclick="openRescheduleModal('${a.id}')">Reschedule</button><button class="btn btn-danger btn-sm" onclick="openCancelModal('${a.id}')">Cancel</button></div>` : ''}
+      </div>
+    </div>
+    ${a.reason ? `<div style="margin-top:12px; padding-top:12px; border-top:1px solid var(--line); color:var(--ink-soft); font-size:.88rem;">Reason: ${escapeHtml(a.reason)}</div>` : ''}
+  </div>`;
+}
+
+function waitCard(w){
+  const pos = w.queuePosition || 1;
+  const total = w.totalInQueue || 1;
+  const wait = fmtWaitMinutes(w.estimatedWaitMinutes || 0);
+  return `<div class="card-flat queue-card" style="margin-bottom:12px;">
+    <div class="flex-between">
+      <div>
+        <strong>${escapeHtml(w.doctorName)}</strong> · <span class="muted">${escapeHtml(w.doctorSpecialty)}</span><br>
+        <span class="muted">Requested: ${fmtDate(w.date)} at ${fmtTime(w.time)}</span>
+        ${w.urgent ? '<span class="badge badge-urgent" style="margin-left:8px;">Urgent</span>' : ''}
+      </div>
+      <div style="text-align:right;">
+        <div class="queue-position">#${pos} <span class="muted">of ${total}</span></div>
+        <span class="badge badge-pending">In queue</span>
+      </div>
+    </div>
+    <div class="queue-meta">
+      <span>⏱ Est. wait: ${wait}</span>
+    </div>
+    ${w.suggestion ? `<div class="card-flat" style="margin-top:10px; background:var(--surface); color:var(--ink);">Nearest open slot: ${fmtDate(w.suggestion.date)} at ${fmtTime(w.suggestion.time)} (${w.suggestion.dayName})</div>` : ''}
+    ${w.reason ? `<div class="muted" style="margin-top:8px;font-size:.85rem;">Reason: ${escapeHtml(w.reason)}</div>` : ''}
+    <p class="muted" style="font-size:.78rem;margin-top:8px;margin-bottom:0;">Your request is on the waitlist. We will notify you as soon as the next suitable slot becomes available.</p>
+  </div>`;
+}
+
+function notifCard(n){
+  return `<div class="card-flat" style="margin-bottom:10px; ${n.is_read ? 'opacity:.7;' : 'border-left:4px solid var(--primary);'}">
+    <div class="flex-between">
+      <span>${escapeHtml(n.message)}</span>
+      <div style="display:flex;align-items:center;gap:10px;">
+        <span class="muted" style="font-size:.78rem; white-space:nowrap;">${new Date(n.createdAt).toLocaleDateString()}</span>
+        ${!n.is_read ? `<button class="btn btn-outline btn-sm" onclick="markRead('${n.id}', this)">Mark read</button>` : ''}
+      </div>
+    </div>
+  </div>`;
+}
+
+async function markRead(id, btn){
+  btn.disabled = true;
+  await api('/notifications/'+id+'/read', {method:'PUT'});
+  await loadAll();
+}
+
+function openCancelModal(id){ cancelTarget = id; document.getElementById('cancelModal').style.display='flex'; }
+function closeCancelModal(){ cancelTarget=null; document.getElementById('cancelModal').style.display='none'; }
+
+function openRescheduleModal(id){
+  const appointment = appointments.find(a => a.id === id);
+  if (!appointment) return toast('Appointment not found.', 'error');
+  rescheduleTarget = appointment;
+  rescheduleSelectedTime = null;
+  document.getElementById('reschedule-date').min = todayStr();
+  document.getElementById('reschedule-date').value = todayStr();
+  document.getElementById('rescheduleDocInfo').textContent = `Upcoming with Dr. ${appointment.doctorName} — current: ${fmtDate(appointment.date)} at ${fmtTime(appointment.time)}`;
+  document.getElementById('reschedule-slots').style.display = 'none';
+  document.getElementById('reschedule-actions').style.display = 'none';
+  document.getElementById('reschedule-slots-grid').innerHTML = '';
+  document.getElementById('reschedule-no-slots').style.display = 'none';
+  document.getElementById('reschedule-reason').value = appointment.reason || '';
+  document.getElementById('rescheduleModal').style.display = 'flex';
+  loadRescheduleSlots();
+}
+function closeRescheduleModal(){
+  rescheduleTarget = null;
+  rescheduleSelectedTime = null;
+  document.getElementById('rescheduleModal').style.display='none';
+}
+
+document.getElementById('reschedule-date').addEventListener('change', loadRescheduleSlots);
+
+async function loadRescheduleSlots(){
+  if (!rescheduleTarget) return;
+  const date = document.getElementById('reschedule-date').value;
+  if (!date) return;
+  document.getElementById('reschedule-slots').style.display = 'block';
+  document.getElementById('reschedule-slots-grid').innerHTML = '<p class="muted">Loading slots…</p>';
+  document.getElementById('reschedule-no-slots').style.display = 'none';
+  document.getElementById('reschedule-actions').style.display = 'none';
+  rescheduleSelectedTime = null;
+  try {
+    const { slots } = await api('/doctors/' + rescheduleTarget.doctorId + '/slots?date=' + date);
+    const openSlots = slots.filter(s => s.status === 'free');
+    if (!openSlots.length) {
+      document.getElementById('reschedule-slots-grid').innerHTML = '';
+      document.getElementById('reschedule-no-slots').style.display = 'block';
+      return;
+    }
+    document.getElementById('reschedule-slots-grid').innerHTML = openSlots.map(s => `
+      <button class="slot-btn" data-time="${s.time}" onclick="selectRescheduleSlot(this,'${s.time}')">
+        ${fmtTime(s.time)}<br><span style="font-size:.72rem; font-weight:400;">Open</span>
+      </button>
+    `).join('');
+    document.getElementById('reschedule-actions').style.display = 'block';
+  } catch (err) {
+    document.getElementById('reschedule-slots-grid').innerHTML = '<p class="error-text">Unable to load slots.</p>';
+  }
+}
+
+function selectRescheduleSlot(btn, time){
+  document.querySelectorAll('#reschedule-slots-grid .slot-btn').forEach(b=>b.classList.remove('selected'));
+  btn.classList.add('selected');
+  rescheduleSelectedTime = time;
+}
+
+async function confirmReschedule(){
+  if (!rescheduleTarget || !rescheduleSelectedTime) return toast('Please choose a new slot.', 'error');
+  const date = document.getElementById('reschedule-date').value;
+  const reason = document.getElementById('reschedule-reason').value;
+  const btn = document.getElementById('confirmRescheduleBtn');
+  btn.disabled = true;
+  btn.textContent = 'Rescheduling…';
+  try {
+    const data = await api('/appointments/' + rescheduleTarget.id + '/reschedule', {method:'PUT', body:{date, time: rescheduleSelectedTime, reason}});
+    if (data.ok) {
+      toast('Appointment rescheduled.');
+      closeRescheduleModal();
+      await loadAll();
+    } else {
+      toast(data.error || 'Unable to reschedule.', 'error');
+    }
+  } catch (err) {
+    toast(err.message || 'Unable to reschedule.', 'error');
+  }
+  btn.disabled = false;
+  btn.textContent = 'Submit reschedule';
+}
+
+function openCancelModal(id){ cancelTarget = id; document.getElementById('cancelModal').style.display='flex'; }
+function closeCancelModal(){ cancelTarget=null; document.getElementById('cancelModal').style.display='none'; }
+
+document.getElementById('confirmCancelBtn').addEventListener('click', async ()=>{
+  if(!cancelTarget) return;
+  document.getElementById('confirmCancelBtn').disabled=true;
+  document.getElementById('confirmCancelBtn').textContent='Cancelling…';
+  try{
+    await api('/appointments/'+cancelTarget, {method:'DELETE'});
+    toast('Appointment cancelled.');
+    closeCancelModal();
+    await loadAll();
+  }catch(err){ toast(err.message,'error'); }
+  document.getElementById('confirmCancelBtn').disabled=false;
+  document.getElementById('confirmCancelBtn').textContent='Yes, cancel it';
+});
+
+document.getElementById('confirmRescheduleBtn').addEventListener('click', confirmReschedule);
+
+loadAll();
+</script>
+</body>
+</html>

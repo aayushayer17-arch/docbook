@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Manage Availability — DocBook</title>
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<style>
+.day-row{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-m);padding:18px;margin-bottom:12px;display:flex;align-items:center;gap:16px;flex-wrap:wrap;}
+.day-label{width:110px;font-weight:700;color:var(--ink);}
+.day-row.disabled-day{opacity:.5;}
+.day-row input[type=time]{width:130px;}
+.day-row select{width:130px;}
+</style>
+</head>
+<body>
+<div class="topbar"><div id="navbar" style="display:flex;align-items:center;justify-content:space-between;width:100%;"></div></div>
+
+<div class="shell">
+  <div class="card panel-hero" style="margin-bottom:28px;">
+    <div class="flex-between" style="gap:24px;flex-wrap:wrap;">
+      <div>
+        <h1>Manage availability</h1>
+        <p class="muted">Set your weekly working hours. Slots are generated automatically from these windows. Changes take effect immediately for any date not yet booked.</p>
+      </div>
+      <a href="doctor-dashboard.html" class="btn btn-outline">← Back to dashboard</a>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:24px;">
+    <h3 style="margin-bottom:18px;">Weekly schedule</h3>
+    <div id="schedule-rows"></div>
+    <div style="margin-top:20px; display:flex; gap:12px; flex-wrap:wrap;">
+      <button class="btn btn-primary" id="saveBtn" onclick="saveAvailability()">Save schedule</button>
+      <button class="btn btn-outline" onclick="resetToDefault()">Reset to Mon–Fri 9–5</button>
+    </div>
+    <p id="save-msg" class="success-text" style="display:none;">Schedule saved!</p>
+    <p id="save-err" class="error-text" style="display:none;"></p>
+  </div>
+
+  <!-- Preview -->
+  <div class="card">
+    <h3 style="margin-bottom:14px;">Slot preview</h3>
+    <p class="muted" style="margin-bottom:14px;">Pick a date to see exactly which slots will be generated.</p>
+    <div class="field" style="max-width:220px;">
+      <label for="preview-date">Date</label>
+      <input type="date" id="preview-date">
+    </div>
+    <button class="btn btn-outline" onclick="previewSlots()">Preview slots</button>
+    <div id="preview-result" style="margin-top:18px;"></div>
+  </div>
+</div>
+
+<script src="js/app.js"></script>
+<script>
+const user = Auth.requireRole('doctor');
+if(!user) throw 0;
+renderNavbar('availability');
+
+const DAY_NAMES = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+let schedule = {}; // dayOfWeek -> {enabled, startTime, endTime, slotMinutes}
+
+function buildDefaultSchedule(){
+  const s = {};
+  for(let i=0;i<7;i++) s[i] = { enabled: i>=1&&i<=5, startTime:'09:00', endTime:'17:00', slotMinutes:30 };
+  return s;
+}
+
+async function loadAvailability(){
+  try {
+    const meUser = await api('/auth/me').then(d=>d.user);
+    const { availability } = await api('/doctors/'+meUser.id+'/availability', {auth:false});
+    schedule = buildDefaultSchedule();
+    for(const a of availability){
+      schedule[a.dayOfWeek] = { enabled:true, startTime:a.startTime, endTime:a.endTime, slotMinutes:a.slotMinutes };
+    }
+    renderRows();
+  } catch (err) {
+    toast('Unable to load availability. Please try again later.', 'error');
+    console.error(err);
+    if (err.status === 401) setTimeout(() => logout(), 1200);
+  }
+}
+
+function renderRows(){
+  const container = document.getElementById('schedule-rows');
+  container.innerHTML = DAY_NAMES.map((name,dow)=>{
+    const s = schedule[dow] || { enabled:false, startTime:'09:00', endTime:'17:00', slotMinutes:30 };
+    return `<div class="day-row ${!s.enabled?'disabled-day':''}" id="row-${dow}">
+      <label style="display:flex;align-items:center;gap:10px;width:140px;cursor:pointer;">
+        <input type="checkbox" ${s.enabled?'checked':''} style="width:auto;" onchange="toggleDay(${dow}, this.checked)">
+        <span class="day-label">${name}</span>
+      </label>
+      <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;${!s.enabled?'pointer-events:none;':''}">
+        <div>
+          <label class="muted" style="font-size:.76rem;display:block;margin-bottom:3px;">Start</label>
+          <input type="time" id="start-${dow}" value="${s.startTime}" onchange="updateField(${dow},'startTime',this.value)">
+        </div>
+        <div>
+          <label class="muted" style="font-size:.76rem;display:block;margin-bottom:3px;">End</label>
+          <input type="time" id="end-${dow}" value="${s.endTime}" onchange="updateField(${dow},'endTime',this.value)">
+        </div>
+        <div>
+          <label class="muted" style="font-size:.76rem;display:block;margin-bottom:3px;">Slot</label>
+          <select id="slot-${dow}" onchange="updateField(${dow},'slotMinutes',Number(this.value))">
+            <option value="15" ${s.slotMinutes===15?'selected':''}>15 min</option>
+            <option value="20" ${s.slotMinutes===20?'selected':''}>20 min</option>
+            <option value="30" ${s.slotMinutes===30?'selected':''}>30 min</option>
+            <option value="45" ${s.slotMinutes===45?'selected':''}>45 min</option>
+            <option value="60" ${s.slotMinutes===60?'selected':''}>60 min</option>
+          </select>
+        </div>
+        ${s.enabled?`<div class="muted" style="font-size:.8rem;">${calcSlotCount(s)} slots/day</div>`:''}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function calcSlotCount(s){
+  const start = s.startTime.split(':').map(Number);
+  const end = s.endTime.split(':').map(Number);
+  const mins = (end[0]*60+end[1]) - (start[0]*60+start[1]);
+  return Math.max(0, Math.floor(mins / s.slotMinutes));
+}
+
+function toggleDay(dow, enabled){
+  schedule[dow].enabled = enabled;
+  document.getElementById('row-'+dow).classList.toggle('disabled-day', !enabled);
+}
+function updateField(dow, field, val){
+  schedule[dow][field] = val;
+  renderRows();
+}
+
+function resetToDefault(){
+  schedule = buildDefaultSchedule();
+  renderRows();
+}
+
+async function saveAvailability(){
+  const btn = document.getElementById('saveBtn');
+  btn.disabled=true; btn.textContent='Saving…';
+  document.getElementById('save-msg').style.display='none';
+  document.getElementById('save-err').style.display='none';
+  const availability = Object.entries(schedule)
+    .filter(([,s])=>s.enabled)
+    .map(([dow,s])=>({ dayOfWeek:Number(dow), startTime:s.startTime, endTime:s.endTime, slotMinutes:s.slotMinutes }));
+  try{
+    await api('/doctors/me/availability', {method:'PUT', body:{availability}});
+    document.getElementById('save-msg').style.display='block';
+    toast('Schedule saved successfully!');
+  } catch (err) {
+    const message = err && err.status >= 500
+      ? 'Unable to save schedule right now. Please try again.'
+      : (err && err.message ? err.message : 'Unable to save schedule. Please check your availability and try again.');
+    document.getElementById('save-err').textContent = message;
+    document.getElementById('save-err').style.display='block';
+    toast(message,'error');
+  }
+  btn.disabled=false; btn.textContent='Save schedule';
+}
+
+async function previewSlots(){
+  const date = document.getElementById('preview-date').value;
+  if(!date) return toast('Select a date first.','error');
+  const meUser = await api('/auth/me').then(d=>d.user);
+  try {
+    const { slots } = await api('/doctors/'+meUser.id+'/slots?date='+date, {auth:false});
+    const res = document.getElementById('preview-result');
+    if(!slots.length){
+      res.innerHTML=`<div class="empty-state"><div class="icon">😴</div><p>No slots — this is a day off or outside working hours.</p></div>`;
+      return;
+    }
+    const free = slots.filter(s=>s.status==='free').length;
+    res.innerHTML = `
+      <p class="muted">${slots.length} total slots · <strong>${free} free</strong> · ${slots.length-free} booked</p>
+      <div class="slot-grid">${slots.map(s=>`<div class="slot-btn ${s.status==='booked'?'booked':''}">${fmtTime(s.time)}</div>`).join('')}</div>
+    `;
+  } catch (err) {
+    toast('Unable to preview slots. Please try again later.', 'error');
+    console.error(err);
+  }
+}
+
+document.getElementById('preview-date').value = todayStr();
+loadAvailability();
+</script>
+</body>
+</html>

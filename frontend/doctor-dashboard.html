@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Doctor Dashboard — DocBook</title>
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="topbar"><div id="navbar" style="display:flex;align-items:center;justify-content:space-between;width:100%;"></div></div>
+
+<div class="shell">
+  <div class="card panel-hero" style="margin-bottom:28px;">
+    <div class="flex-between" style="gap:24px;flex-wrap:wrap;">
+      <div>
+        <h1 id="greeting" style="margin-bottom:4px;">Welcome back!</h1>
+      <p class="muted" id="today-date"></p>
+    </div>
+    <a href="doctor-availability.html" class="btn btn-outline">⚙ Manage availability</a>
+  </div>
+  </div>
+
+  <!-- Stats -->
+  <div class="grid-4" style="margin-bottom:30px;">
+    <div class="stat-card"><div class="num" id="s-pending">—</div><div class="label">Pending requests</div></div>
+    <div class="stat-card"><div class="num" id="s-today">—</div><div class="label">Today's patients</div></div>
+    <div class="stat-card"><div class="num" id="s-confirmed">—</div><div class="label">Confirmed upcoming</div></div>
+    <div class="stat-card"><div class="num" id="s-completed">—</div><div class="label">Total completed</div></div>
+  </div>
+
+  <!-- Tabs -->
+  <div class="tabs">
+    <button class="tab active" data-tab="pending">Pending</button>
+    <button class="tab" data-tab="today">Today</button>
+    <button class="tab" data-tab="upcoming">Upcoming</button>
+    <button class="tab" data-tab="waitlist">Waitlist</button>
+    <button class="tab" data-tab="history">History</button>
+    <button class="tab" data-tab="notifications">Notifications</button>
+  </div>
+
+  <div id="tab-pending" class="tab-content"></div>
+  <div id="tab-today" class="tab-content" style="display:none;"></div>
+  <div id="tab-upcoming" class="tab-content" style="display:none;"></div>
+  <div id="tab-waitlist" class="tab-content" style="display:none;"></div>
+  <div id="tab-history" class="tab-content" style="display:none;"></div>
+  <div id="tab-notifications" class="tab-content" style="display:none;"></div>
+</div>
+
+<script src="js/app.js"></script>
+<script>
+const user = Auth.requireRole('doctor');
+if(!user) throw 0;
+renderNavbar('dashboard');
+
+const now = new Date();
+document.getElementById('greeting').textContent = 'Welcome, ' + user.name;
+document.getElementById('today-date').textContent = now.toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric',year:'numeric'});
+
+document.querySelectorAll('.tab').forEach(btn=>{
+  btn.addEventListener('click',()=>{
+    document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
+    document.querySelectorAll('.tab-content').forEach(t=>t.style.display='none');
+    btn.classList.add('active');
+    document.getElementById('tab-'+btn.dataset.tab).style.display='block';
+  });
+});
+
+let appointments=[], notifications=[], waitlistQueues=[];
+
+async function loadAll(){
+  try {
+    [appointments, notifications, waitlistQueues] = await Promise.all([
+      api('/appointments/me').then(d=>d.appointments||[]),
+      api('/notifications').then(d=>d.notifications||[]),
+      api('/doctors/me/waitlist-queue').then(d=>d.queues||[])
+    ]);
+    renderAll();
+  } catch (err) {
+    toast(err.message || 'Failed to load dashboard.', 'error');
+    if (err.status === 401) setTimeout(() => logout(), 1200);
+  }
+}
+
+function renderAll(){
+  const today = todayStr();
+  const pending = appointments.filter(a=>a.status==='pending');
+  const todayAppts = appointments.filter(a=>a.date===today && !['cancelled','rejected'].includes(a.status));
+  const upcoming = appointments.filter(a=>a.date>today && ['pending','confirmed'].includes(a.status));
+  const history = appointments.filter(a=>a.date<today || ['completed','cancelled','rejected'].includes(a.status));
+
+  document.getElementById('s-pending').textContent = pending.length;
+  document.getElementById('s-today').textContent = todayAppts.length;
+  document.getElementById('s-confirmed').textContent = appointments.filter(a=>a.status==='confirmed'&&a.date>=today).length;
+  document.getElementById('s-completed').textContent = appointments.filter(a=>a.status==='completed').length;
+
+  document.getElementById('tab-pending').innerHTML = pending.length ? pending.map(c=>apptCard(c,true)).join('') : empty('✅','No pending requests — you\'re all caught up!');
+  document.getElementById('tab-today').innerHTML = todayAppts.length ? todayAppts.map(c=>apptCard(c,false,true)).join('') : empty('🌅','No appointments today.');
+  document.getElementById('tab-upcoming').innerHTML = upcoming.length ? upcoming.map(c=>apptCard(c)).join('') : empty('📅','No upcoming appointments confirmed yet.');
+  document.getElementById('tab-waitlist').innerHTML = renderWaitlistQueues();
+  document.getElementById('tab-history').innerHTML = history.length ? history.map(c=>apptCard(c,false,false,true)).join('') : empty('📋','No history yet.');
+  document.getElementById('tab-notifications').innerHTML = notifications.length ? notifications.map(notifCard).join('') : empty('🔔','No notifications.');
+}
+
+function empty(ico,msg){return `<div class="empty-state"><div class="icon">${ico}</div><p>${msg}</p></div>`;}
+
+function renderWaitlistQueues(){
+  if(!waitlistQueues.length) return empty('✅','No patients on the waitlist — all slots are either free or booked.');
+  return waitlistQueues.map(q=>`
+    <div class="card-flat queue-card" style="margin-bottom:16px;">
+      <div class="flex-between" style="margin-bottom:12px;">
+        <strong>${fmtDate(q.date)} at ${fmtTime(q.time)}</strong>
+        <span class="badge badge-pending">${q.totalWaiting} waiting</span>
+      </div>
+      <table>
+        <thead><tr><th>#</th><th>Patient</th><th>Status</th><th>Reason</th></tr></thead>
+        <tbody>
+          ${q.entries.map(e=>`
+            <tr>
+              <td><strong>${e.position}</strong></td>
+              <td>${escapeHtml(e.patientName)}${e.urgent ? ' <span class="badge badge-urgent">Urgent</span>' : ''}</td>
+              <td>${e.position === 1 ? '<span class="badge badge-confirmed">Next</span>' : 'Waiting'}</td>
+              <td class="muted">${escapeHtml(e.reason || '—')}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+      <p class="muted" style="font-size:.78rem;margin-top:10px;margin-bottom:0;">Patients are ordered by urgency and how long they have been waiting, with the next available slot assigned automatically.</p>
+    </div>
+  `).join('');
+}
+
+function apptCard(a, showActions=false, showComplete=false, historyMode=false){
+  const actions = showActions ? `
+    <div style="display:flex;gap:8px;margin-top:12px;">
+      <button class="btn btn-primary btn-sm" onclick="updateStatus('${a.id}','confirmed')">✓ Confirm</button>
+      <button class="btn btn-danger btn-sm" onclick="updateStatus('${a.id}','rejected')">✗ Reject</button>
+    </div>
+  ` : '';
+  const complete = showComplete && a.status==='confirmed' ? `
+    <button class="btn btn-gold btn-sm" style="margin-top:10px;" onclick="updateStatus('${a.id}','completed')">Mark completed</button>
+  ` : '';
+  const cancel = !historyMode && !showActions && a.status!=='cancelled' && a.status!=='rejected' && a.status!=='completed' ? `
+    <button class="btn btn-danger btn-sm" style="margin-top:10px;" onclick="updateStatus('${a.id}','cancelled')">Cancel</button>
+  ` : '';
+
+  return `<div class="card-flat" style="margin-bottom:12px;">
+    <div class="flex-between">
+      <div style="display:flex;gap:14px;align-items:center;">
+        <div class="doc-avatar" style="background:var(--gold-tint);color:#6B4A08;">${escapeHtml(initials(a.patientName))}</div>
+        <div>
+          <strong>${escapeHtml(a.patientName)}</strong>
+          <div class="muted" style="font-size:.84rem;">Patient</div>
+          <div style="margin-top:6px;">
+            ${statusBadge(a.status)}
+            ${a.urgent?'<span class="badge badge-urgent" style="margin-left:6px;">Urgent</span>':''}
+          </div>
+        </div>
+      </div>
+      <div style="text-align:right;">
+        <div style="font-weight:700;">${fmtDate(a.date)}</div>
+        <div class="muted">${fmtTime(a.time)} · ${a.durationMinutes} min</div>
+      </div>
+    </div>
+    ${a.reason ? `<div class="muted" style="margin-top:10px;font-size:.85rem;padding-top:10px;border-top:1px solid var(--line);">Reason: ${escapeHtml(a.reason)}</div>` : ''}
+    ${actions}${complete}${cancel}
+  </div>`;
+}
+
+function notifCard(n){
+  return `<div class="card-flat" style="margin-bottom:10px;${n.is_read?'opacity:.6;':'border-left:4px solid var(--primary);'}">
+    <div class="flex-between">
+      <span>${escapeHtml(n.message)}</span>
+      <span class="muted" style="font-size:.78rem;">${new Date(n.createdAt).toLocaleDateString()}</span>
+    </div>
+  </div>`;
+}
+
+async function updateStatus(id, status){
+  try{
+    await api('/appointments/'+id+'/status', {method:'PUT', body:{status}});
+    toast(status.charAt(0).toUpperCase()+status.slice(1)+' successfully.');
+    await loadAll();
+  }catch(err){ toast(err.message,'error'); }
+}
+
+loadAll();
+</script>
+</body>
+</html>

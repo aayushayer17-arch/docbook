@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DocBook — Book doctor appointments without the hold music</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="topbar"><div id="navbar" style="display:flex; align-items:center; justify-content:space-between; width:100%;"></div></div>
+
+<section class="hero home-hero">
+  <div class="hero-copy">
+    <div class="pill-row"><span class="specialty-pill">Patients</span><span class="specialty-pill">Doctors</span><span class="specialty-pill">Clinic Admins</span></div>
+    <h1>Your Health, <span class="gold">Perfectly</span> Scheduled.</h1>
+    <p>Book appointments with top specialists, manage your healthcare journey, and stay on top of every consultation — all in one elegant platform.</p>
+    <div class="hero-home-stats">
+      <div class="stat-pill"><strong>500+</strong><span>Verified Doctors</span></div>
+      <div class="stat-pill"><strong>98%</strong><span>Satisfaction Rate</span></div>
+      <div class="stat-pill"><strong>24/7</strong><span>Always Available</span></div>
+    </div>
+    <div class="hero-buttons">
+      <a href="register.html" class="btn btn-primary">Get Started →</a>
+      <a href="recommend-doctor.html" class="btn btn-outline">Smart Recommendation</a>
+      <a href="find-doctors.html" class="btn btn-outline">Find a Doctor</a>
+    </div>
+  </div>
+  <div class="hero-panel">
+    <div class="hero-card" id="featured-doctor-card">
+      <div class="label">Featured doctor</div>
+      <div class="doctor">
+        <div class="avatar-small" id="featured-doctor-avatar">DB</div>
+        <div>
+          <strong id="featured-doctor-name">Loading doctor...</strong>
+          <div id="featured-doctor-specialty">Preparing recommendations</div>
+        </div>
+      </div>
+      <div class="meta" id="featured-doctor-slot">Checking availability…</div>
+      <div class="home-hero-meta" id="featured-doctor-meta"></div>
+      <div class="home-hero-cta" style="margin-top:20px;">
+        <a id="featured-doctor-action" class="btn btn-primary btn-sm" href="find-doctors.html">Book now</a>
+        <a class="btn btn-outline btn-sm" href="find-doctors.html">Browse doctors</a>
+      </div>
+    </div>
+    <div class="hero-card small">
+      <div class="avatars">
+        <span>DB</span><span>SP</span><span>KT</span><span>+</span>
+      </div>
+      <div class="meta">500+ doctors ready to help you</div>
+    </div>
+  </div>
+</section>
+
+<section class="shell services-section" id="services">
+  <div class="section-title">
+    <div>
+      <h2>Trusted care for every appointment</h2>
+      <p class="muted">Flexible scheduling, verified providers, and seamless follow-up — all in one polished dashboard.</p>
+    </div>
+    <a href="find-doctors.html" class="btn btn-primary btn-sm">Browse doctors</a>
+  </div>
+
+  <div class="grid-3">
+    <div class="card feature-card">
+      <div class="ico">🧠</div>
+      <h3>Smart doctor recommendation</h3>
+      <p>Describe your symptoms and we suggest the best specialty and doctors based on your needs and schedule.</p>
+    </div>
+    <div class="card feature-card">
+      <div class="ico">🩺</div>
+      <h3>Patient-first booking</h3>
+      <p>Pick your doctor, choose a date, and reserve a slot instantly. Automatic waitlist updates keep you first in line if a cancellation opens up.</p>
+    </div>
+    <div class="card feature-card">
+      <div class="ico">📅</div>
+      <h3>Doctor-friendly schedules</h3>
+      <p>Manage availability, approve requests, and keep your schedule in sync through one clean interface.</p>
+    </div>
+  </div>
+</section>
+
+<section class="shell about-section" id="about">
+  <div class="card feature-card" style="display:grid; grid-template-columns:1fr 1fr; gap:24px; align-items:center;">
+    <div>
+      <span class="tagline-chip">Why DocBook</span>
+      <h2 style="margin-top:16px; color:var(--primary-deep);">A better way to schedule care</h2>
+      <p style="color:var(--ink-soft); margin-top:14px;">DocBook brings doctors, patients, and administrators together with a calm, modern scheduling experience. Everything is designed to reduce manual work and make every appointment simple.</p>
+      <ul style="margin-top:20px; color:var(--ink-soft); gap:12px; display:grid;">
+        <li>Symptom-based doctor recommendation engine</li>
+        <li>Waitlist support with automatic slot notifications</li>
+        <li>Smart slot matching and conflict detection</li>
+        <li>Secure patient records and provider reviews</li>
+      </ul>
+    </div>
+    <div style="display:grid; gap:16px;">
+      <div class="hero-card small" style="background:rgba(15,107,92,.08); border:none; color:var(--ink);">
+        <div class="avatars" style="gap:-12px;"><span>DB</span><span>SP</span><span>KT</span><span>+</span></div>
+        <div class="meta" style="color:var(--ink);">500+ active providers available now</div>
+      </div>
+      <div class="hero-card small" style="background:rgba(255,255,255,.95); border:none; color:var(--ink);">
+        <div class="label" style="color:var(--ink-soft);">Ready to book</div>
+        <strong>Next available appointment can be booked in under 90 seconds.</strong>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="shell" style="padding-top:0;">
+  <div class="divider"></div>
+
+  <div class="card" style="background:var(--primary-tint); border:none;">
+  <h2 style="margin-bottom:12px;">Designed for smoother scheduling</h2>
+  <div class="grid-3" style="margin-top:20px; gap:24px;">
+    <div class="card-flat" style="background:white;">
+      <div style="font-size:1.6rem; margin-bottom:10px;">🧠</div>
+      <h4 style="margin-bottom:6px;">Smart recommendations</h4>
+      <p class="muted" style="margin:0; font-size:.9rem;">We suggest the right specialty and available doctors based on your symptoms and timing.</p>
+    </div>
+    <div class="card-flat" style="background:white;">
+      <div style="font-size:1.6rem; margin-bottom:10px;">📅</div>
+      <h4 style="margin-bottom:6px;">Clear appointment slots</h4>
+      <p class="muted" style="margin:0; font-size:.9rem;">Doctors' calendars are shown in easy-to-read slots so you can book confidently.</p>
+    </div>
+    <div class="card-flat" style="background:white;">
+      <div style="font-size:1.6rem; margin-bottom:10px;">⚡</div>
+      <h4 style="margin-bottom:6px;">Waitlist support</h4>
+      <p class="muted" style="margin:0; font-size:.9rem;">If your choice is full, you can join the waitlist and receive a notification when a slot opens.</p>
+    </div>
+  </div>
+</div>
+</section>
+
+<script src="js/app.js"></script>
+<script>
+  renderNavbar('home');
+
+  async function loadFeaturedDoctor() {
+    const cardName = document.getElementById('featured-doctor-name');
+    const cardSpec = document.getElementById('featured-doctor-specialty');
+    const cardSlot = document.getElementById('featured-doctor-slot');
+    const cardMeta = document.getElementById('featured-doctor-meta');
+    const avatar = document.getElementById('featured-doctor-avatar');
+    const action = document.getElementById('featured-doctor-action');
+
+    try {
+      const data = await api('/doctors?');
+      const doctors = data.doctors || [];
+      if (!doctors.length) {
+        cardName.textContent = 'No doctors available yet';
+        cardSpec.textContent = 'Check back later';
+        cardSlot.textContent = 'Add approved doctors from the admin panel.';
+        action.href = 'register.html';
+        action.textContent = 'Register now';
+        return;
+      }
+
+      const doc = doctors[0];
+      avatar.textContent = initials(doc.name);
+      cardName.textContent = doc.name;
+      cardSpec.textContent = doc.specialty || 'General Physician';
+      action.href = 'find-doctors.html';
+
+      const next = await api(`/doctors/${doc.id}/next-available?date=${todayStr()}`, { auth:false });
+      if (next.next) {
+        cardSlot.textContent = `${next.next.dayName}, ${fmtDate(next.next.date)} at ${fmtTime(next.next.slot.time)}`;
+        cardMeta.innerHTML = `Next available slot with <strong>${escapeHtml(doc.name)}</strong>.`; 
+      } else {
+        cardSlot.textContent = 'No available slots in the next two weeks.';
+        cardMeta.innerHTML = 'Search more doctors for an appointment that fits your schedule.';
+      }
+    } catch (err) {
+      cardName.textContent = 'Doctor insights unavailable';
+      cardSpec.textContent = 'Please refresh this page.';
+      cardSlot.textContent = 'Unable to load featured availability right now.';
+      cardMeta.textContent = '';
+      action.href = 'find-doctors.html';
+    }
+  }
+
+  loadFeaturedDoctor();
+</script>
+</body>
+</html>

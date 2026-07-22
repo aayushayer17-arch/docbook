@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Smart Doctor Recommendation — DocBook</title>
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="topbar"><div id="navbar" style="display:flex;align-items:center;justify-content:space-between;width:100%;"></div></div>
+
+<div class="shell">
+  <div class="card panel-hero" style="margin-bottom:28px;">
+    <h1 style="margin-bottom:6px;">Smart Doctor Recommendation</h1>
+    <p class="muted" style="margin-bottom:0;">Describe your symptoms and we will suggest the best specialty and available doctors for your needs.</p>
+  </div>
+
+  <div class="grid-2 recommend-layout">
+    <!-- Input panel -->
+    <div class="card">
+      <h3 style="margin-bottom:16px;">What are you experiencing?</h3>
+      <div class="symptom-chips" id="symptom-chips"></div>
+      <div class="field" style="margin-top:16px;">
+        <label for="symptoms-input">Describe your symptoms in detail</label>
+        <textarea id="symptoms-input" rows="5" placeholder="e.g. I have chest pain and shortness of breath when walking…"></textarea>
+      </div>
+      <label class="urgent-check">
+        <input type="checkbox" id="symptoms-urgent"> Mark as urgent
+        <span class="muted">(helps us prioritize your request if the chosen slot fills up)</span>
+      </label>
+      <button class="btn btn-primary btn-block" id="analyzeBtn" onclick="runRecommendation()" style="margin-top:16px;">
+        Analyze &amp; Recommend Doctors
+      </button>
+      <p class="muted" style="margin-top:12px;font-size:.82rem;">This uses keyword-based symptom analysis — not a substitute for professional diagnosis.</p>
+    </div>
+
+    <!-- Recommendation info -->
+    <div class="card algorithm-panel">
+      <h3 style="margin-bottom:12px;">How recommendations are selected</h3>
+      <div class="algo-step"><span class="algo-num">1</span><div><strong>Symptom review</strong><p class="muted">We review your description and identify the most appropriate specialty.</p></div></div>
+      <div class="algo-step"><span class="algo-num">2</span><div><strong>Doctor availability</strong><p class="muted">We prioritize doctors who are available soon and best match your care needs.</p></div></div>
+      <div class="algo-step"><span class="algo-num">3</span><div><strong>Waitlist support</strong><p class="muted">If the slot is full, we place you on the waitlist and notify you if an opening becomes available.</p></div></div>
+    </div>
+  </div>
+
+  <!-- Analysis result -->
+  <div id="analysis-panel" class="card" style="display:none;margin-top:24px;">
+    <h3 style="margin-bottom:12px;">Analysis Result</h3>
+    <div id="analysis-content"></div>
+  </div>
+
+  <!-- Recommendations -->
+  <div id="recommendations-section" style="display:none;margin-top:24px;">
+    <div class="section-title">
+      <h2>Doctors recommended for your symptoms</h2>
+      <a href="find-doctors.html" class="btn btn-outline btn-sm">Browse all doctors</a>
+    </div>
+    <div id="recommendations-grid" class="doctors-grid"></div>
+  </div>
+</div>
+
+<!-- Booking Modal -->
+<div class="modal-backdrop" id="bookModal" style="display:none;">
+  <div class="modal" style="max-width:540px;">
+    <div style="display:flex;justify-content:space-between;align-items:start;">
+      <h3 id="modal-doc-name">Book appointment</h3>
+      <button onclick="closeBookModal()" style="background:none;border:none;font-size:1.4rem;cursor:pointer;color:var(--ink-soft);">✕</button>
+    </div>
+    <p class="muted" id="modal-doc-spec" style="margin-top:0;margin-bottom:18px;"></p>
+    <div class="field">
+      <label for="book-date">Select date</label>
+      <input type="date" id="book-date" min="">
+    </div>
+    <div id="slots-section" style="display:none;">
+      <label style="font-weight:600;font-size:.85rem;display:block;margin-bottom:8px;">Available slots</label>
+      <div id="slots-grid" class="slot-grid"></div>
+      <p id="no-slots-msg" class="muted" style="display:none;">No slots available on this day.</p>
+    </div>
+    <div id="book-details" style="display:none;margin-top:16px;">
+      <div class="field">
+        <label for="book-reason">Reason for visit</label>
+        <textarea id="book-reason" placeholder="Brief description…"></textarea>
+      </div>
+      <label class="urgent-check">
+        <input type="checkbox" id="book-urgent"> Mark as urgent
+      </label>
+      <button class="btn btn-primary btn-block" id="confirmBookBtn" onclick="confirmBooking()" style="margin-top:12px;">Book appointment</button>
+    </div>
+    <div id="book-result" style="display:none;"></div>
+  </div>
+</div>
+
+<script src="js/app.js"></script>
+<script>
+const user = Auth.requireRole('patient');
+if (!user) throw 0;
+renderNavbar('recommend');
+
+let activeDoctorId = null;
+let selectedTime = null;
+let lastSymptoms = '';
+
+async function loadSymptomChips() {
+  try {
+    const { symptoms } = await api('/symptoms/common');
+    const host = document.getElementById('symptom-chips');
+    host.innerHTML = symptoms.map(s =>
+      `<button type="button" class="symptom-chip" onclick="addSymptom('${escapeHtml(s)}')">${escapeHtml(s)}</button>`
+    ).join('');
+  } catch (_) {}
+}
+
+function addSymptom(text) {
+  const ta = document.getElementById('symptoms-input');
+  const current = ta.value.trim();
+  ta.value = current ? current + ', ' + text.toLowerCase() : text.toLowerCase();
+}
+
+async function runRecommendation() {
+  const symptoms = document.getElementById('symptoms-input').value.trim();
+  const urgent = document.getElementById('symptoms-urgent').checked;
+  if (!symptoms) return toast('Please describe your symptoms.', 'error');
+
+  lastSymptoms = symptoms;
+  const btn = document.getElementById('analyzeBtn');
+  btn.disabled = true;
+  btn.textContent = 'Analyzing…';
+
+  try {
+    const data = await api('/doctors/recommend', { method: 'POST', body: { symptoms, urgent } });
+    renderAnalysis(data.analysis);
+    renderRecommendations(data.recommendations || []);
+    document.getElementById('analysis-panel').style.display = 'block';
+    document.getElementById('recommendations-section').style.display = 'block';
+    document.getElementById('recommendations-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+
+  btn.disabled = false;
+  btn.textContent = 'Analyze & Recommend Doctors';
+}
+
+function renderAnalysis(analysis) {
+  const specTags = (analysis.matchedSpecialties || []).map(s =>
+    `<span class="specialty-pill">${escapeHtml(s.specialty)}</span>`
+  ).join(' ');
+
+  document.getElementById('analysis-content').innerHTML = `
+    <div class="analysis-result">
+      <div class="analysis-primary">
+        <span class="analysis-label">Recommended specialty</span>
+        <strong style="font-size:1.3rem;">${escapeHtml(analysis.primarySpecialty)}</strong>
+      </div>
+      <p class="muted" style="margin-top:10px; max-width: 640px;">These recommendations are based on the symptoms you described and the most likely specialty match.</p>
+      ${specTags ? `<div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;">${specTags}</div>` : ''}
+      ${analysis.fallback ? '<p class="muted" style="margin-top:10px;">No exact specialty match found — we are showing the best available doctors for your condition.</p>' : ''}
+    </div>`;
+}
+
+function renderRecommendations(recs) {
+  const grid = document.getElementById('recommendations-grid');
+  if (!recs.length) {
+    grid.innerHTML = '<div class="empty-state"><div class="icon">🔍</div><p>No doctors available. Try again later.</p></div>';
+    return;
+  }
+
+  grid.innerHTML = recs.map(r => {
+    const bd = r.scoreBreakdown;
+    const stars = bd.avgRating ? '★'.repeat(Math.round(bd.avgRating)) + '☆'.repeat(5 - Math.round(bd.avgRating)) : 'No ratings yet';
+    const nextSlot = bd.nextSlot
+      ? `${bd.nextSlot.dayName}, ${fmtDate(bd.nextSlot.date)} at ${fmtTime(bd.nextSlot.time)}`
+      : 'No slots in next 2 weeks';
+
+    return `<div class="doctor-card recommend-card">
+      <div class="recommend-rank">#${r.rank}</div>
+      <div class="doc-head">
+        <div class="doc-avatar">${escapeHtml(initials(r.doctor.name))}</div>
+        <div>
+          <strong>${escapeHtml(r.doctor.name)}</strong>
+          <div><span class="specialty-pill">${escapeHtml(r.doctor.specialty)}</span></div>
+        </div>
+      </div>
+      <div class="muted" style="margin:12px 0 8px;font-size:.9rem;">Recommended based on your symptoms and specialist relevance.</div>
+      <p class="muted" style="font-size:.84rem;margin:0;">${escapeHtml(r.explanation)}</p>
+      <div class="muted" style="font-size:.82rem; margin-top:10px;">${stars} ${bd.totalReviews ? `(${bd.totalReviews} reviews)` : ''}</div>
+      <div class="muted" style="font-size:.82rem;">📅 ${nextSlot}</div>
+      <button class="btn btn-primary btn-block" onclick="openBookModal('${r.doctor.id}','${escapeHtml(r.doctor.name)}','${escapeHtml(r.doctor.specialty)}')">
+        Book with this doctor
+      </button>
+    </div>`;
+  }).join('');
+}
+
+function openBookModal(id, name, spec) {
+  activeDoctorId = id;
+  selectedTime = null;
+  document.getElementById('modal-doc-name').textContent = name;
+  document.getElementById('modal-doc-spec').textContent = spec;
+  document.getElementById('book-date').min = todayStr();
+  document.getElementById('book-date').value = todayStr();
+  document.getElementById('book-reason').value = lastSymptoms;
+  document.getElementById('book-urgent').checked = document.getElementById('symptoms-urgent').checked;
+  document.getElementById('slots-section').style.display = 'none';
+  document.getElementById('book-details').style.display = 'none';
+  document.getElementById('book-result').style.display = 'none';
+  document.getElementById('book-result').innerHTML = '';
+  document.getElementById('bookModal').style.display = 'flex';
+  loadSlots();
+}
+
+function closeBookModal() {
+  document.getElementById('bookModal').style.display = 'none';
+  activeDoctorId = null;
+  selectedTime = null;
+}
+
+document.getElementById('book-date').addEventListener('change', loadSlots);
+
+async function loadSlots() {
+  const date = document.getElementById('book-date').value;
+  if (!date || !activeDoctorId) return;
+  document.getElementById('slots-section').style.display = 'block';
+  document.getElementById('slots-grid').innerHTML = '<p class="muted">Loading slots…</p>';
+  document.getElementById('no-slots-msg').style.display = 'none';
+  selectedTime = null;
+  document.getElementById('book-details').style.display = 'none';
+  document.getElementById('book-result').style.display = 'none';
+  try {
+    const { slots } = await api('/doctors/' + activeDoctorId + '/slots?date=' + date);
+    if (!slots.length) {
+      document.getElementById('slots-grid').innerHTML = '';
+      document.getElementById('no-slots-msg').style.display = 'block';
+      return;
+    }
+    document.getElementById('slots-grid').innerHTML = slots.map(s =>
+      `<button class="slot-btn ${s.status === 'booked' ? 'booked' : ''}" ${s.status === 'booked' ? 'disabled' : ''} onclick="selectSlot(this,'${s.time}')">
+        ${fmtTime(s.time)}<br><span style="font-size:.72rem;font-weight:400;">${s.status === 'booked' ? 'Taken' : 'Open'}</span>
+      </button>`
+    ).join('');
+  } catch (_) {
+    document.getElementById('slots-grid').innerHTML = '<p class="error-text">Failed to load slots.</p>';
+  }
+}
+
+function selectSlot(btn, time) {
+  document.querySelectorAll('.slot-btn').forEach(b => b.classList.remove('selected'));
+  btn.classList.add('selected');
+  selectedTime = time;
+  document.getElementById('book-details').style.display = 'block';
+}
+
+async function confirmBooking() {
+  const date = document.getElementById('book-date').value;
+  const reason = document.getElementById('book-reason').value;
+  const urgent = document.getElementById('book-urgent').checked;
+  if (!selectedTime) return toast('Please select a time slot.', 'error');
+  const btn = document.getElementById('confirmBookBtn');
+  btn.disabled = true;
+  btn.textContent = 'Booking…';
+  try {
+    const data = await api('/appointments', { method: 'POST', body: { doctorId: activeDoctorId, date, time: selectedTime, reason, urgent } });
+    document.getElementById('book-details').style.display = 'none';
+    document.getElementById('slots-section').style.display = 'none';
+    document.getElementById('book-result').style.display = 'block';
+    if (data.type === 'confirmed') {
+      document.getElementById('book-result').innerHTML = `
+        <div style="text-align:center;padding:20px 0;">
+          <div style="font-size:2.8rem;margin-bottom:12px;">🎉</div>
+          <h3>Appointment confirmed!</h3>
+          <p class="muted">Your slot is reserved and an email confirmation has been sent.</p>
+          <p><strong>${fmtDate(date)}</strong> at <strong>${fmtTime(selectedTime)}</strong></p>
+          <a href="patient-dashboard.html" class="btn btn-primary" style="margin-top:12px;">View my appointments</a>
+        </div>`;
+      toast('Appointment confirmed!');
+    } else if (data.type === 'booked') {
+      document.getElementById('book-result').innerHTML = `
+        <div style="text-align:center;padding:20px 0;">
+          <div style="font-size:2.8rem;margin-bottom:12px;">✅</div>
+          <h3>Appointment requested!</h3>
+          <p class="muted">Pending doctor confirmation.</p>
+          <p><strong>${fmtDate(date)}</strong> at <strong>${fmtTime(selectedTime)}</strong></p>
+          <a href="patient-dashboard.html" class="btn btn-primary" style="margin-top:12px;">View my appointments</a>
+        </div>`;
+      toast('Appointment booked!');
+    } else if (data.type === 'urgent_reassigned') {
+      document.getElementById('book-result').innerHTML = `
+        <div style="text-align:center;padding:20px 0;">
+          <div style="font-size:2.8rem;margin-bottom:12px;">⚠️</div>
+          <h3>Emergency case accommodated</h3>
+          <p class="muted">Your urgent appointment is confirmed. The other booking was moved to a new slot.</p>
+          <p><strong>${fmtDate(date)}</strong> at <strong>${fmtTime(selectedTime)}</strong></p>
+          <a href="patient-dashboard.html" class="btn btn-outline" style="margin-top:12px;">View my appointments</a>
+        </div>`;
+      toast('Emergency appointment confirmed. The other patient has been notified.');
+    } else {
+      const q = data.queueInfo || {};
+      const altMsg = data.suggestion ? `Nearest open slot: <strong>${data.suggestion.date}</strong> at <strong>${fmtTime(data.suggestion.slot.time)}</strong>` : 'No nearby alternatives found.';
+      document.getElementById('book-result').innerHTML = `
+        <div style="text-align:center;padding:20px 0;">
+          <div style="font-size:2.4rem;margin-bottom:12px;">⏳</div>
+          <h3>Added to waitlist</h3>
+          <p class="muted">Position <strong>#${q.position}</strong> of ${q.totalInQueue} · Est. wait ~${q.estimatedWaitMinutes || 0} min</p>
+          <div class="card-flat" style="margin:14px 0; text-align:left; background:var(--gold-tint);">${altMsg}</div>
+          <a href="patient-dashboard.html" class="btn btn-outline" style="margin-top:12px;">View waitlist</a>
+        </div>`;
+      toast('Added to the waitlist.');
+    }
+  } catch (err) {
+    toast(err.message, 'error');
+    btn.disabled = false;
+    btn.textContent = 'Book appointment';
+  }
+}
+
+loadSymptomChips();
+</script>
+</body>
+</html>

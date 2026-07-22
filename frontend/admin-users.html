@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Manage Users — DocBook Admin</title>
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="topbar"><div id="navbar" style="display:flex;align-items:center;justify-content:space-between;width:100%;"></div></div>
+
+<div class="shell">
+  <div class="card panel-hero admin-invite-panel" style="margin-bottom:28px;">
+    <div style="display:grid;gap:18px;">
+      <div class="flex-between" style="gap:24px;flex-wrap:wrap;">
+        <div>
+          <h1>User Management</h1>
+          <p class="muted" style="margin:4px 0 0;">Review and approve doctor accounts, manage patients.</p>
+        </div>
+        <a href="admin-dashboard.html" class="btn btn-outline">← Overview</a>
+      </div>
+    </div>
+  </div>
+
+  <div class="tabs" id="role-tabs">
+    <button class="tab active" data-role="all">All</button>
+    <button class="tab" data-role="patient">Patients</button>
+    <button class="tab" data-role="doctor">Doctors</button>
+  </div>
+
+  <div style="display:flex;gap:12px;margin-bottom:20px;flex-wrap:wrap;">
+    <input type="text" id="search-input" placeholder="Search by name or email…" style="flex:1;min-width:200px;" oninput="filterUsers()">
+    <label style="display:flex;align-items:center;gap:8px;font-size:.9rem; color:var(--ink); font-weight:600;">
+      <input type="checkbox" id="pending-only" style="width:auto;" onchange="filterUsers()"> Pending approval only
+    </label>
+  </div>
+
+  <div class="card" style="padding:0;overflow:hidden;">
+    <table id="users-table" style="margin:0;">
+      <thead>
+        <tr>
+          <th>User</th><th>Email</th><th>Role</th><th>Specialty</th><th>Status</th><th>Joined</th><th>Actions</th>
+        </tr>
+      </thead>
+      <tbody id="users-tbody"><tr><td colspan="7" style="text-align:center;padding:30px;color:var(--ink-soft);">Loading…</td></tr></tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Delete confirmation modal -->
+<div class="modal-backdrop" id="deleteModal" style="display:none;">
+  <div class="modal">
+    <h3>Remove this user?</h3>
+    <p id="delete-msg">This will permanently remove the account. This cannot be undone.</p>
+    <div style="display:flex;gap:10px;margin-top:20px;">
+      <button class="btn btn-danger" id="confirmDeleteBtn">Yes, remove</button>
+      <button class="btn btn-outline" onclick="closeDeleteModal()">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<script src="js/app.js"></script>
+<script>
+const user = Auth.requireRole('admin');
+if(!user) throw 0;
+renderNavbar('users');
+
+let allUsers = [];
+let activeRole = 'all';
+let deleteTarget = null;
+
+document.querySelectorAll('#role-tabs .tab').forEach(btn=>{
+  btn.addEventListener('click',()=>{
+    document.querySelectorAll('#role-tabs .tab').forEach(t=>t.classList.remove('active'));
+    btn.classList.add('active');
+    activeRole = btn.dataset.role;
+    filterUsers();
+  });
+});
+
+async function loadUsers(){
+  const { users } = await api('/admin/users');
+  allUsers = users.filter(u=>u.role !== 'admin');
+
+  // honour ?role= query param
+  const qRole = new URLSearchParams(window.location.search).get('role');
+  if(qRole){
+    document.querySelectorAll('#role-tabs .tab').forEach(t=>t.classList.remove('active'));
+    const match = document.querySelector(`.tab[data-role="${qRole}"]`);
+    if(match){ match.classList.add('active'); activeRole = qRole; }
+  }
+  filterUsers();
+}
+
+function filterUsers(){
+  const q = document.getElementById('search-input').value.toLowerCase();
+  const pendingOnly = document.getElementById('pending-only').checked;
+  let filtered = allUsers;
+  if(activeRole !== 'all') filtered = filtered.filter(u=>u.role===activeRole);
+  if(q) filtered = filtered.filter(u=>u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q));
+  if(pendingOnly) filtered = filtered.filter(u=>!u.approved);
+  renderTable(filtered);
+}
+
+function renderTable(users){
+  const tbody = document.getElementById('users-tbody');
+  if(!users.length){
+    tbody.innerHTML='<tr><td colspan="7" style="text-align:center;padding:30px;color:var(--ink);">No users found.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = users.map(u=>`
+    <tr>
+      <td>
+        <div style="display:flex;align-items:center;gap:10px;">
+          <div class="avatar" style="${u.role==='doctor'?'background:var(--primary-tint);color:var(--primary-deep);':''}">${escapeHtml(initials(u.name))}</div>
+          <strong style="color:var(--ink);">${escapeHtml(u.name)}</strong>
+        </div>
+      </td>
+      <td style="color:var(--ink); font-weight:500;">${escapeHtml(u.email)}</td>
+      <td><span class="badge ${u.role==='doctor'?'badge-confirmed':'badge-completed'}">${u.role}</span></td>
+      <td style="color:var(--ink); font-weight:500;">${escapeHtml(u.specialty||'—')}</td>
+      <td>${u.role==='doctor' ? (u.approved ? '<span class="badge badge-confirmed">Approved</span>' : '<span class="badge badge-pending">Pending</span>') : '<span class="badge badge-completed">Active</span>'}</td>
+      <td style="color:var(--ink); font-weight:500;">${new Date(u.createdAt).toLocaleDateString()}</td>
+      <td>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          ${u.role==='doctor' && !u.approved ? `<button class="btn btn-primary btn-sm" onclick="approveUser('${u.id}', this)">Approve</button>` : ''}
+          <button class="btn btn-danger btn-sm" onclick="openDelete('${u.id}','${escapeHtml(u.name)}')">Remove</button>
+        </div>
+      </td>
+    </tr>
+  `).join('');
+}
+
+async function approveUser(id, btn){
+  btn.disabled=true; btn.textContent='…';
+  try{
+    await api('/admin/users/'+id+'/approve', {method:'PUT'});
+    toast('Doctor approved.');
+    await loadUsers();
+  }catch(err){ toast(err.message,'error'); btn.disabled=false; btn.textContent='Approve'; }
+}
+
+function openDelete(id, name){
+  deleteTarget = id;
+  document.getElementById('delete-msg').textContent = `Remove "${name}" permanently? This cannot be undone.`;
+  document.getElementById('deleteModal').style.display='flex';
+}
+function closeDeleteModal(){ deleteTarget=null; document.getElementById('deleteModal').style.display='none'; }
+
+document.getElementById('confirmDeleteBtn').addEventListener('click', async ()=>{
+  if(!deleteTarget) return;
+  const btn = document.getElementById('confirmDeleteBtn');
+  btn.disabled=true; btn.textContent='Removing…';
+  try{
+    await api('/admin/users/'+deleteTarget, {method:'DELETE'});
+    toast('User removed.');
+    closeDeleteModal();
+    await loadUsers();
+  }catch(err){ toast(err.message,'error'); }
+  btn.disabled=false; btn.textContent='Yes, remove';
+});
+
+loadUsers();
+</script>
+</body>
+</html>

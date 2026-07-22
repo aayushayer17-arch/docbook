@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Admin Overview — DocBook</title>
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<style>
+.activity-item{padding:14px;border-bottom:1px solid var(--line);display:flex;gap:14px;align-items:center;}
+.activity-item:last-child{border-bottom:none;}
+.dot{width:10px;height:10px;border-radius:50%;flex-shrink:0;}
+</style>
+</head>
+<body>
+<div class="topbar"><div id="navbar" style="display:flex;align-items:center;justify-content:space-between;width:100%;"></div></div>
+
+<div class="shell">
+  <div class="card panel-hero" style="margin-bottom:28px;">
+    <div class="flex-between" style="gap:24px;flex-wrap:wrap;">
+      <div>
+        <h1 style="color:var(--ink);">Admin Overview</h1>
+      <p class="muted" id="ts" style="color:var(--ink-soft);">Loading…</p>
+    </div>
+    <span class="badge badge-confirmed">System Admin</span>
+  </div>
+  </div>
+
+  <!-- Stats grid -->
+  <div class="grid-4" style="margin-bottom:28px;">
+    <div class="stat-card">
+      <div class="num" id="st-patients" style="color:var(--ink);">—</div>
+      <div class="label" style="color:var(--ink-soft); font-weight:500;">Total patients</div>
+    </div>
+    <div class="stat-card">
+      <div class="num" id="st-doctors" style="color:var(--ink);">—</div>
+      <div class="label" style="color:var(--ink-soft); font-weight:500;">Active doctors</div>
+    </div>
+    <div class="stat-card" style="border-color:var(--gold);">
+      <div class="num" id="st-approvals" style="color:var(--gold);">—</div>
+      <div class="label" style="color:var(--ink-soft); font-weight:500;">Pending approvals</div>
+    </div>
+    <div class="stat-card" style="background:var(--primary-tint);border:none;">
+      <div class="num" id="st-total" style="color:var(--primary-deep);">—</div>
+      <div class="label" style="color:var(--ink-soft); font-weight:500;">Total appointments</div>
+    </div>
+  </div>
+
+  <div class="grid-2" style="margin-bottom:28px;">
+    <div class="card">
+      <h3 style="margin-bottom:18px; color:var(--ink);">Appointment breakdown</h3>
+      <div id="appt-breakdown"></div>
+    </div>
+    <div class="card" id="approvals-card">
+      <div class="flex-between" style="margin-bottom:16px;">
+        <h3 style="color:var(--ink);">Pending doctor approvals</h3>
+        <a href="admin-users.html?role=doctor" class="btn btn-outline btn-sm">View all</a>
+      </div>
+      <div id="pending-doctors"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="flex-between" style="margin-bottom:16px;">
+      <h3 style="color:var(--ink);">Recent appointments</h3>
+      <a href="admin-appointments.html" class="btn btn-outline btn-sm">See all</a>
+    </div>
+    <div id="recent-appts"></div>
+  </div>
+</div>
+
+<script src="js/app.js"></script>
+<script>
+const user = Auth.requireRole('admin');
+if(!user) throw 0;
+renderNavbar('dashboard');
+document.getElementById('ts').textContent = new Date().toLocaleString();
+
+async function load(){
+  try {
+    const [stats, usersData, apptsData] = await Promise.all([
+      api('/admin/stats'),
+      api('/admin/users'),
+      api('/admin/appointments')
+    ]);
+
+    document.getElementById('st-patients').textContent = stats.totalPatients;
+    document.getElementById('st-doctors').textContent = stats.totalDoctors;
+    document.getElementById('st-approvals').textContent = stats.pendingDoctorApprovals;
+    document.getElementById('st-total').textContent = stats.totalAppointments;
+
+    const breakdown = [
+      {label:'Pending', val:stats.pending, cls:'badge-pending'},
+      {label:'Confirmed', val:stats.confirmed, cls:'badge-confirmed'},
+      {label:'Completed', val:stats.completed, cls:'badge-completed'},
+      {label:'Cancelled / Rejected', val:stats.cancelled, cls:'badge-cancelled'},
+      {label:'On waitlist', val:stats.waitlisted, cls:'badge-pending'},
+    ];
+    document.getElementById('appt-breakdown').innerHTML = breakdown.map(b=>`
+      <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);">
+        <span class="badge ${b.cls}">${b.label}</span>
+        <strong style="font-size:1.1rem; color:var(--ink);">${b.val}</strong>
+      </div>
+    `).join('');
+
+    const pendingDocs = (usersData.users||[]).filter(u=>u.role==='doctor'&&!u.approved);
+    document.getElementById('pending-doctors').innerHTML = pendingDocs.length ? pendingDocs.slice(0,4).map(d=>`
+      <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);">
+        <div>
+          <strong style="color:var(--ink);">${escapeHtml(d.name)}</strong>
+          <div style="font-size:.82rem; color:var(--ink); font-weight:500;">${escapeHtml(d.specialty||'')}</div>
+        </div>
+        <button class="btn btn-primary btn-sm" onclick="approveDoc('${d.id}', this)">Approve</button>
+      </div>
+    `).join('') : `<div class="empty-state" style="padding:20px 0;"><div class="icon">✅</div><p style="color:var(--ink);">No pending approvals.</p></div>`;
+
+    const recent = (apptsData.appointments||[]).slice(0,8);
+    document.getElementById('recent-appts').innerHTML = recent.length ? `<table>
+      <thead><tr><th>Patient</th><th>Doctor</th><th>Date</th><th>Time</th><th>Status</th></tr></thead>
+      <tbody>${recent.map(a=>`
+        <tr>
+          <td>${escapeHtml(a.patientName)}</td>
+          <td>${escapeHtml(a.doctorName)}</td>
+          <td>${fmtDate(a.date)}</td>
+          <td>${fmtTime(a.time)}</td>
+          <td>${statusBadge(a.status)}</td>
+        </tr>
+      `).join('')}</tbody>
+    </table>` : `<div class="empty-state"><div class="icon">📅</div><p style="color:var(--ink);">No appointments yet.</p></div>`;
+  } catch (err) {
+    toast(err.message || 'Failed to load dashboard data.', 'error');
+    if (err.status === 401) {
+      toast('Your session expired. Please log in again.', 'error');
+      setTimeout(() => { logout(); }, 1200);
+    }
+  }
+}
+
+async function approveDoc(id, btn){
+  btn.disabled=true; btn.textContent='Approving…';
+  try{
+    await api('/admin/users/'+id+'/approve', {method:'PUT'});
+    toast('Doctor approved and is now live.');
+    await load();
+  }catch(err){ toast(err.message,'error'); btn.disabled=false; btn.textContent='Approve'; }
+}
+
+load();
+</script>
+</body>
+</html>

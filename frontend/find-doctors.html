@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Find a Doctor — DocBook</title>
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<style>
+.search-bar{display:flex;gap:12px;flex-wrap:wrap;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-m);padding:16px;margin-bottom:28px;}
+.search-bar input,.search-bar select{flex:1;min-width:160px;margin:0;}
+.doctors-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:18px;}
+</style>
+</head>
+<body>
+<div class="topbar"><div id="navbar" style="display:flex;align-items:center;justify-content:space-between;width:100%;"></div></div>
+
+<div class="shell">
+  <div class="card panel-hero" style="margin-bottom:24px;">
+    <h1 style="margin-bottom:6px;">Find a doctor</h1>
+    <p class="muted" style="margin-bottom:16px;">Search by name or specialty, then pick a date and available slot.</p>
+    <a href="recommend-doctor.html" class="btn btn-gold btn-sm">🧠 Not sure? Get a smart recommendation</a>
+    <div class="search-bar" style="margin-top:20px;margin-bottom:0;">
+      <input type="text" id="search-q" placeholder="Search name or specialty…">
+      <select id="search-spec">
+        <option value="">All specialties</option>
+        <option>General Physician</option>
+        <option>Cardiology</option>
+        <option>Dermatology</option>
+        <option>Pediatrics</option>
+        <option>Orthopedics</option>
+        <option>Neurology</option>
+        <option>ENT</option>
+        <option>Psychiatry</option>
+      </select>
+      <select id="search-availability">
+        <option value="">Any availability</option>
+        <option value="3">Available within 3 days</option>
+        <option value="7">Available within 7 days</option>
+      </select>
+      <button class="btn btn-primary" onclick="searchDoctors()">Search</button>
+    </div>
+  </div>
+
+  <div id="doctors-grid" class="doctors-grid"></div>
+</div>
+
+<!-- Booking Modal -->
+<div class="modal-backdrop" id="bookModal" style="display:none;">
+  <div class="modal" style="max-width:540px;">
+    <div style="display:flex;justify-content:space-between;align-items:start;">
+      <h3 id="modal-doc-name">Book appointment</h3>
+      <button onclick="closeBookModal()" style="background:none;border:none;font-size:1.4rem;cursor:pointer;color:var(--ink-soft);">✕</button>
+    </div>
+    <p class="muted" id="modal-doc-spec" style="margin-top:0;margin-bottom:18px;"></p>
+
+    <div class="field">
+      <label for="book-date">Select date</label>
+      <input type="date" id="book-date" min="">
+    </div>
+
+    <div id="slots-section" style="display:none;">
+      <label style="font-weight:600;font-size:.85rem;display:block;margin-bottom:8px;">Available slots</label>
+      <div id="slots-grid" class="slot-grid"></div>
+      <p id="no-slots-msg" class="muted" style="display:none;">No slots available on this day. Try another date.</p>
+    </div>
+
+    <div id="book-details" style="display:none; margin-top:16px;">
+      <div class="field">
+        <label for="book-reason">Reason for visit</label>
+        <textarea id="book-reason" placeholder="Brief description (optional)…"></textarea>
+      </div>
+      <label style="display:flex;align-items:center;gap:10px;font-size:.9rem;cursor:pointer;margin-bottom:16px;">
+        <input type="checkbox" id="book-urgent" style="width:auto;"> Mark as urgent
+        <span class="muted">(helps us prioritize your request if the doctor is fully booked)</span>
+      </label>
+      <button class="btn btn-primary btn-block" id="confirmBookBtn" onclick="confirmBooking()">Book appointment</button>
+    </div>
+
+    <div id="book-result" style="display:none;"></div>
+  </div>
+</div>
+
+<script src="js/app.js"></script>
+<script>
+const user = Auth.requireRole('patient');
+if(!user) throw 0;
+renderNavbar('find');
+
+let activeDoctorId = null;
+let selectedTime = null;
+
+async function searchDoctors(){
+  const q = document.getElementById('search-q').value;
+  const spec = document.getElementById('search-spec').value;
+  const availability = document.getElementById('search-availability').value;
+  const params = new URLSearchParams();
+  if(q) params.set('q', q);
+  if(spec) params.set('specialty', spec);
+  if (availability) params.set('availableWithinDays', availability);
+  try {
+    const { doctors } = await api('/doctors?' + params);
+    const withRatings = await Promise.all(doctors.map(async d => {
+      try {
+        const r = await api('/doctors/' + d.id + '/rating', { auth: false });
+        return { ...d, avgRating: Number(r.avg_rating) || 0, totalReviews: Number(r.total_reviews) || 0 };
+      } catch (_) { return { ...d, avgRating: 0, totalReviews: 0 }; }
+    }));
+    renderDoctors(withRatings);
+  } catch (err) {
+    toast(err.message || 'Failed to load doctors.', 'error');
+  }
+}
+
+function renderDoctors(doctors){
+  const grid = document.getElementById('doctors-grid');
+  if(!doctors.length){
+    grid.innerHTML = `<div class="empty-state"><div class="icon">🔍</div><p>No doctors found. Try a different search.</p></div>`;
+    return;
+  }
+  grid.innerHTML = doctors.map(doc=>`
+    <div class="doctor-card">
+      <div class="doc-head">
+        <div class="doc-avatar" style="background:var(--primary-tint);color:var(--primary-deep);">${escapeHtml(initials(doc.name))}</div>
+        <div>
+          <strong>${escapeHtml(doc.name)}</strong>
+          <div><span class="specialty-pill">${escapeHtml(doc.specialty||'General')}</span></div>
+        </div>
+      </div>
+      ${doc.phone ? `<div class="muted" style="font-size:.84rem;">📞 ${escapeHtml(doc.phone)}</div>` : ''}
+      <div style="font-size:.84rem;">${renderStarRating(doc.avgRating, doc.totalReviews)}</div>
+      ${doc.nextAvailable ? `<div class="muted" style="font-size:.82rem; margin-top:8px;">Next open: ${fmtDate(doc.nextAvailable.date)} at ${fmtTime(doc.nextAvailable.slot.time)} (${doc.nextAvailable.dayName})</div>` : ''}
+      <button class="btn btn-primary btn-block" style="margin-top:6px;" onclick="openBookModal('${doc.id}','${escapeHtml(doc.name)}','${escapeHtml(doc.specialty||'')}')">
+        View & book slots
+      </button>
+    </div>
+  `).join('');
+}
+
+function openBookModal(id, name, spec){
+  activeDoctorId = id;
+  selectedTime = null;
+  document.getElementById('modal-doc-name').textContent = name;
+  document.getElementById('modal-doc-spec').textContent = spec;
+  document.getElementById('book-date').min = todayStr();
+  document.getElementById('book-date').value = todayStr();
+  document.getElementById('slots-section').style.display='none';
+  document.getElementById('book-details').style.display='none';
+  document.getElementById('book-result').style.display='none';
+  document.getElementById('book-result').innerHTML='';
+  document.getElementById('book-reason').value='';
+  document.getElementById('book-urgent').checked=false;
+  document.getElementById('bookModal').style.display='flex';
+  loadSlots();
+}
+
+function closeBookModal(){
+  document.getElementById('bookModal').style.display='none';
+  activeDoctorId = null; selectedTime = null;
+}
+
+document.getElementById('book-date').addEventListener('change', loadSlots);
+
+async function loadSlots(){
+  const date = document.getElementById('book-date').value;
+  if(!date || !activeDoctorId) return;
+  document.getElementById('slots-section').style.display='block';
+  document.getElementById('slots-grid').innerHTML='<p class="muted">Loading slots…</p>';
+  document.getElementById('no-slots-msg').style.display='none';
+  selectedTime = null;
+  document.getElementById('book-details').style.display='none';
+  document.getElementById('book-result').style.display='none';
+  try{
+    const { slots } = await api('/doctors/'+activeDoctorId+'/slots?date='+date);
+    if(!slots.length){
+      document.getElementById('slots-grid').innerHTML='';
+      document.getElementById('no-slots-msg').style.display='block';
+      return;
+    }
+    document.getElementById('slots-grid').innerHTML = slots.map(s=>`
+      <button class="slot-btn ${s.status==='booked'?'booked':''}"
+        data-time="${s.time}" ${s.status==='booked'?'disabled':''} onclick="selectSlot(this,'${s.time}')">
+        ${fmtTime(s.time)}<br><span style="font-size:.72rem; font-weight:400;">${s.status==='booked'?'Taken':'Open'}</span>
+      </button>
+    `).join('');
+  }catch(e){ document.getElementById('slots-grid').innerHTML='<p class="error-text">Failed to load slots.</p>'; }
+}
+
+function selectSlot(btn, time){
+  document.querySelectorAll('.slot-btn').forEach(b=>b.classList.remove('selected'));
+  btn.classList.add('selected');
+  selectedTime = time;
+  document.getElementById('book-details').style.display='block';
+}
+
+async function confirmBooking(){
+  const date = document.getElementById('book-date').value;
+  const reason = document.getElementById('book-reason').value;
+  const urgent = document.getElementById('book-urgent').checked;
+  if(!selectedTime) return toast('Please select a time slot.','error');
+  const btn = document.getElementById('confirmBookBtn');
+  btn.disabled=true; btn.textContent='Booking…';
+  try{
+    const data = await api('/appointments', {method:'POST', body:{doctorId:activeDoctorId, date, time:selectedTime, reason, urgent}});
+    document.getElementById('book-details').style.display='none';
+    document.getElementById('slots-section').style.display='none';
+    document.getElementById('book-result').style.display='block';
+    if(data.type === 'confirmed'){
+      document.getElementById('book-result').innerHTML=`
+        <div style="text-align:center; padding:20px 0;">
+          <div style="font-size:2.8rem; margin-bottom:12px;">🎉</div>
+          <h3 style="margin-bottom:6px;">Appointment confirmed!</h3>
+          <p class="muted">Your slot is reserved and an email confirmation has been sent.</p>
+          <p><strong>${fmtDate(date)}</strong> at <strong>${fmtTime(selectedTime)}</strong></p>
+          <button class="btn btn-outline" onclick="closeBookModal()" style="margin-top:12px;">Done</button>
+        </div>`;
+      toast('Appointment confirmed!');
+    } else if (data.type === 'waitlisted') {
+      const q = data.queueInfo || {};
+      const altMsg = data.suggestion ? `Nearest open slot: <strong>${data.suggestion.date}</strong> at <strong>${fmtTime(data.suggestion.slot.time)}</strong>` : 'No nearby alternatives found.';
+      document.getElementById('book-result').innerHTML=`
+        <div style="text-align:center; padding:20px 0;">
+          <div style="font-size:2.4rem; margin-bottom:12px;">⏳</div>
+          <h3>Added to waitlist</h3>
+          <p class="muted">Position <strong>#${q.position || 1}</strong> of ${q.totalInQueue || 1} · Est. wait ${fmtWaitMinutes(q.estimatedWaitMinutes || 0)}</p>
+          <div class="card-flat" style="margin:14px 0; text-align:left; background:var(--gold-tint);">${altMsg}</div>
+          <button class="btn btn-outline" onclick="closeBookModal()" style="margin-top:10px;">Got it</button>
+        </div>`;
+      toast('Added to the waitlist — we will notify you if a slot opens.');
+    } else if (data.type === 'urgent_reassigned') {
+      document.getElementById('book-result').innerHTML=`
+        <div style="text-align:center; padding:20px 0;">
+          <div style="font-size:2.8rem; margin-bottom:12px;">⚠️</div>
+          <h3>Emergency case accommodated</h3>
+          <p class="muted">Your urgent appointment is confirmed. An existing booking was rescheduled to accommodate the emergency.</p>
+          <p><strong>${fmtDate(date)}</strong> at <strong>${fmtTime(selectedTime)}</strong></p>
+          <button class="btn btn-outline" onclick="closeBookModal()" style="margin-top:12px;">Done</button>
+        </div>`;
+      toast('Emergency appointment confirmed. The other patient has been notified.');
+    } else {
+      document.getElementById('book-result').innerHTML=`
+        <div style="text-align:center; padding:20px 0;">
+          <div style="font-size:2.4rem; margin-bottom:12px;">⚠️</div>
+          <h3>Booking status unknown</h3>
+          <p class="muted">Please review your appointment and try again if needed.</p>
+          <button class="btn btn-outline" onclick="closeBookModal()" style="margin-top:10px;">Close</button>
+        </div>`;
+    }
+  }catch(err){
+    toast(err.message,'error');
+    btn.disabled=false; btn.textContent='Book appointment';
+  }
+}
+
+searchDoctors();
+</script>
+</body>
+</html>
