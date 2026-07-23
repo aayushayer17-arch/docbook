@@ -69,13 +69,20 @@ if (password.length < 8)
       return res.status(409).json({ error: 'An account with this email already exists.' });
 
     const id = uid();
-    const hash = bcrypt.hashSync(password, 10);
-    const approved = role === 'patient' ? 1 : 0;
+const hash = await bcrypt.hash(password, 10);
+const approved = role === 'patient' ? 1 : 0;
 
-    await db.run(
-      'INSERT INTO users (id,name,email,password_hash,role,specialty,phone,approved) VALUES (?,?,?,?,?,?,?,?)',
-      [id, name, email, hash, role, specialty || null, phone || null, approved]
-    );
+try {
+  await db.run(
+    'INSERT INTO users (id,name,email,password_hash,role,specialty,phone,approved) VALUES (?,?,?,?,?,?,?,?)',
+    [id, name, email, hash, role, specialty || null, phone || null, approved]
+  );
+} catch (err) {
+  if (err.code === 'ER_DUP_ENTRY') {
+    return res.status(409).json({ error: 'An account with this email already exists.' });
+  }
+  throw err;
+}
 
     if (role === 'doctor') {
       for (let dow = 1; dow <= 5; dow++) {
@@ -103,7 +110,7 @@ app.post('/api/auth/login', loginLimiter, async (req, res) => {
     const { email, password } = req.body || {};
     const users = await db.query('SELECT * FROM users WHERE email = ?', [email || '']);
     const user = users[0];
-    if (!user || !bcrypt.compareSync(password || '', user.password_hash))
+    if (!user || !(await bcrypt.compare(password || '', user.password_hash)))
       return res.status(401).json({ error: 'Invalid email or password.' });
     if (user.role === 'doctor' && !user.approved)
       return res.status(403).json({ error: 'Your account is pending admin approval.' });
@@ -156,7 +163,7 @@ app.post('/api/auth/reset-password', async (req, res) => {
     );
     if (!resets.length)
       return res.status(400).json({ error: 'Invalid or expired reset link.' });
-    const hash = bcrypt.hashSync(finalPassword, 10);
+   const hash = await bcrypt.hash(finalPassword, 10);
     await db.run('UPDATE users SET password_hash = ? WHERE id = ?', [hash, resets[0].user_id]);
     await db.run('UPDATE password_resets SET used = 1 WHERE id = ?', [resets[0].id]);
     res.json({ ok: true, message: 'Password updated. You can now log in.' });

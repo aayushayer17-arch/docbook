@@ -7,11 +7,12 @@ require('dotenv').config({ path: path.resolve(__dirname, '.env') });
 const pool = mysql.createPool({
   host: process.env.DB_HOST || 'localhost',
   user: process.env.DB_USER || 'root',
-  password: process.env.DB_PASSWORD || 'Root@123',
+  password: process.env.DB_PASSWORD || 'Root@1234',
   database: process.env.DB_NAME || 'docbook',
   port: process.env.DB_PORT || 3306,
   waitForConnections: true,
-  connectionLimit: 10,
+  connectionLimit: 20,
+queueLimit: 0,
   dateStrings: true, // return DATE/DATETIME/TIMESTAMP columns as plain 'YYYY-MM-DD[ HH:MM:SS]' strings, not JS Date objects, to avoid timezone-shift bugs
 });
 
