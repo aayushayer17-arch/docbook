@@ -101,7 +101,9 @@ try {
     }
     res.json({ ok: true, message: 'Account created. Awaiting admin approval.' });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ 
+  error: process.env.NODE_ENV === 'production' ? 'Something went wrong.' : err.message 
+});
   }
 });
 
@@ -117,7 +119,9 @@ app.post('/api/auth/login', loginLimiter, async (req, res) => {
     const token = signToken(user);
     res.json({ token, user: publicUser(user) });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ 
+  error: process.env.NODE_ENV === 'production' ? 'Something went wrong.' : err.message 
+});
   }
 });
 
@@ -145,7 +149,9 @@ app.post('/api/auth/forgot-password', authLimiter,async (req, res) => {
     await sendMail({ to: email, ...tmpl });
    res.json({ ok: true, message: 'Reset link sent to your email.' });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ 
+  error: process.env.NODE_ENV === 'production' ? 'Something went wrong.' : err.message 
+});
   }
 });
 
@@ -168,7 +174,9 @@ app.post('/api/auth/reset-password', async (req, res) => {
     await db.run('UPDATE password_resets SET used = 1 WHERE id = ?', [resets[0].id]);
     res.json({ ok: true, message: 'Password updated. You can now log in.' });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ 
+  error: process.env.NODE_ENV === 'production' ? 'Something went wrong.' : err.message 
+});
   }
 });
 
@@ -184,7 +192,9 @@ app.post('/api/doctors/recommend', authRequired, requireRole('patient'), async (
       return res.status(400).json({ error: 'Please describe your symptoms or health concern.' });
     const result = await recommender.recommendDoctors(String(symptoms).trim(), { urgent: !!urgent });
     res.json(result);
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { res.status(500).json({ 
+  error: process.env.NODE_ENV === 'production' ? 'Something went wrong.' : err.message 
+}); }
 });
 
 app.get('/api/doctors', async (req, res) => {
@@ -218,7 +228,9 @@ app.get('/api/doctors/:id/slots', async (req, res) => {
     if (!date) return res.status(400).json({ error: 'date is required.' });
     const slots = await scheduler.generateSlots(req.params.id, date);
     res.json({ date, slots });
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { res.status(500).json({ 
+  error: process.env.NODE_ENV === 'production' ? 'Something went wrong.' : err.message 
+}); }
 });
 app.get('/api/doctors/:id/next-available', async (req, res) => {
   try {
@@ -227,13 +239,17 @@ app.get('/api/doctors/:id/next-available', async (req, res) => {
     if (!result) return res.json({ next: null });
     const dayName = new Date(result.date + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'long' });
     res.json({ next: { date: result.date, dayName, slot: result.slot } });
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { res.status(500).json({ 
+  error: process.env.NODE_ENV === 'production' ? 'Something went wrong.' : err.message 
+}); }
 });
 app.get('/api/doctors/:id/availability', async (req, res) => {
   try {
     const avail = await db.query('SELECT * FROM availability WHERE doctor_id = ?', [req.params.id]);
     res.json({ availability: avail });
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { res.status(500).json({ 
+  error: process.env.NODE_ENV === 'production' ? 'Something went wrong.' : err.message 
+}); }
 });
 
 app.get('/api/doctors/:id/rating', async (req, res) => {
@@ -243,7 +259,9 @@ app.get('/api/doctors/:id/rating', async (req, res) => {
       [req.params.id]
     );
     res.json(rows[0]);
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { res.status(500).json({ 
+  error: process.env.NODE_ENV === 'production' ? 'Something went wrong.' : err.message 
+}); }
 });
 
 app.put('/api/doctors/me/availability', authRequired, requireRole('doctor'), async (req, res) => {
@@ -344,7 +362,9 @@ app.post('/api/appointments', authRequired, requireRole('patient'), async (req, 
       }
     }
     res.json(result);
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { res.status(500).json({ 
+  error: process.env.NODE_ENV === 'production' ? 'Something went wrong.' : err.message 
+}); }
 });
 
 app.get('/api/appointments/me', authRequired, async (req, res) => {
@@ -460,14 +480,18 @@ app.get('/api/appointments/me/waitlist', authRequired, requireRole('patient'), a
         formula: 'priority_score = (urgent ? 10000 : 0) + minutes_waiting'
       }
     });
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { res.status(500).json({ 
+  error: process.env.NODE_ENV === 'production' ? 'Something went wrong.' : err.message 
+}); }
 });
 
 app.get('/api/doctors/me/waitlist-queue', authRequired, requireRole('doctor'), async (req, res) => {
   try {
     const queues = await scheduler.getDoctorWaitlistQueue(req.user.id);
     res.json({ queues, totalWaiting: queues.reduce((s, q) => s + q.totalWaiting, 0) });
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { res.status(500).json({ 
+  error: process.env.NODE_ENV === 'production' ? 'Something went wrong.' : err.message 
+}); }
 });
 
 app.put('/api/appointments/:id/status', authRequired, requireRole('doctor', 'admin'), async (req, res) => {
@@ -526,7 +550,9 @@ app.put('/api/appointments/:id/status', authRequired, requireRole('doctor', 'adm
 
     const updated = await db.query('SELECT * FROM appointments WHERE id = ?', [appt.id]);
     res.json({ appointment: updated[0], promoted });
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { res.status(500).json({ 
+  error: process.env.NODE_ENV === 'production' ? 'Something went wrong.' : err.message 
+}); }
 });
 
 app.delete('/api/appointments/:id', authRequired, requireRole('patient'), async (req, res) => {
@@ -544,7 +570,9 @@ app.delete('/api/appointments/:id', authRequired, requireRole('patient'), async 
       promoted = null;
     }
     res.json({ ok: true, promoted });
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { res.status(500).json({ 
+  error: process.env.NODE_ENV === 'production' ? 'Something went wrong.' : err.message 
+}); }
 });
 
 // ─── REVIEWS ─────────────────────────────────────────
@@ -565,7 +593,9 @@ app.post('/api/reviews', authRequired, requireRole('patient'), async (req, res) 
       [uid(), appointmentId, req.user.id, appts[0].doctor_id, rating, comment || '']
     );
     res.json({ ok: true });
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { res.status(500).json({ 
+  error: process.env.NODE_ENV === 'production' ? 'Something went wrong.' : err.message 
+}); }
 });
 
 // ─── NOTIFICATIONS ───────────────────────────────────
@@ -576,14 +606,18 @@ app.get('/api/notifications', authRequired, async (req, res) => {
       [req.user.id]
     );
     res.json({ notifications: list.map(n => ({ ...n, createdAt: n.created_at })) });
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { res.status(500).json({ 
+  error: process.env.NODE_ENV === 'production' ? 'Something went wrong.' : err.message 
+}); }
 });
 
 app.put('/api/notifications/:id/read', authRequired, async (req, res) => {
   try {
     await db.run('UPDATE notifications SET is_read = 1 WHERE id = ?', [req.params.id]);
     res.json({ ok: true });
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { res.status(500).json({ 
+  error: process.env.NODE_ENV === 'production' ? 'Something went wrong.' : err.message 
+}); }
 });
 
 // ─── ADMIN ───────────────────────────────────────────
@@ -605,7 +639,9 @@ app.get('/api/admin/stats', authRequired, requireRole('admin'), async (req, res)
       confirmed: confirmed.c, completed: completed.c,
       cancelled: cancelled.c, waitlisted: waitlisted.c
     });
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { res.status(500).json({ 
+  error: process.env.NODE_ENV === 'production' ? 'Something went wrong.' : err.message 
+}); }
 });
 
 app.get('/api/admin/users', authRequired, requireRole('admin'), async (req, res) => {
@@ -617,7 +653,9 @@ app.get('/api/admin/users', authRequired, requireRole('admin'), async (req, res)
     sql += ' ORDER BY created_at DESC';
     const users = await db.query(sql, params);
     res.json({ users: users.map(publicUser) });
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { res.status(500).json({ 
+  error: process.env.NODE_ENV === 'production' ? 'Something went wrong.' : err.message 
+}); }
 });
 
 app.put('/api/admin/users/:id/approve', authRequired, requireRole('admin'), async (req, res) => {
@@ -625,14 +663,18 @@ app.put('/api/admin/users/:id/approve', authRequired, requireRole('admin'), asyn
     await db.run('UPDATE users SET approved = 1 WHERE id = ?', [req.params.id]);
     const users = await db.query('SELECT * FROM users WHERE id = ?', [req.params.id]);
     res.json({ user: publicUser(users[0]) });
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { res.status(500).json({ 
+  error: process.env.NODE_ENV === 'production' ? 'Something went wrong.' : err.message 
+}); }
 });
 
 app.delete('/api/admin/users/:id', authRequired, requireRole('admin'), async (req, res) => {
   try {
     await db.run('DELETE FROM users WHERE id = ?', [req.params.id]);
     res.json({ ok: true });
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { res.status(500).json({ 
+  error: process.env.NODE_ENV === 'production' ? 'Something went wrong.' : err.message 
+}); }
 });
 
 app.get('/api/admin/appointments', authRequired, requireRole('admin'), async (req, res) => {
@@ -645,7 +687,9 @@ app.get('/api/admin/appointments', authRequired, requireRole('admin'), async (re
        ORDER BY a.date DESC, a.time DESC`
     );
     res.json({ appointments: list.map(attachNames) });
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { res.status(500).json({ 
+  error: process.env.NODE_ENV === 'production' ? 'Something went wrong.' : err.message 
+}); }
 });
 
 // ─── HEALTH & STATIC ─────────────────────────────────
